@@ -199,7 +199,7 @@ describe("paper_section", () => {
 			lineEnd: 24,
 			lines: 4,
 			contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-			evidenceId: expect.stringMatching(/^2609\.35319:L21-24:/),
+			evidenceId: expect.stringMatching(/^9999\.99999:L21-24:/),
 		});
 		expect(result.content[0]?.text).toContain("9999.99999:L21-24:");
 	});
