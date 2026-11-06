@@ -322,7 +322,13 @@ describe("failure handling", () => {
 
 describe("e-print shapes", () => {
 	it("renders optional metadata fields in abs.md", async () => {
-		const meta = { ...META, updated: "2026-10-01T00:00:00Z", doi: "10.1234/example", journalRef: "Example Journal", comment: "Camera-ready" };
+		const meta = {
+			...META,
+			updated: "2026-10-01T00:00:00Z",
+			doi: "10.1234/example",
+			journalRef: "Example Journal",
+			comment: "Camera-ready",
+		};
 		const result = await pull(meta, { destDir: dir, parts: ["abs"], fetchImpl: stubFetch({}).fetch });
 		const abs = await readFile(result.absPath as string, "utf8");
 		expect(abs).toContain("**DOI:** 10.1234/example");
