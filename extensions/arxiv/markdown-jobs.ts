@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import type { ArxivConfig } from "../cfg.ts";
 import { convertSourceDir } from "../convert/convert.ts";
 import type { ArxivMeta, ConvertResult, ExecLike } from "../types.ts";
@@ -28,6 +28,7 @@ interface MarkdownJobInput {
 	manifest: Manifest;
 	config: ArxivConfig;
 	exec: ExecLike;
+	outputFile: string;
 	force?: boolean;
 }
 
@@ -64,7 +65,8 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 	}
 
 	function start(input: MarkdownJobInput): MarkdownJob {
-		const activeId = activePaperJobs.get(input.meta.id);
+		const key = `${input.meta.id}\u0000${resolve(input.outputFile)}`;
+		const activeId = activePaperJobs.get(key);
 		const active = activeId ? jobs.get(activeId) : undefined;
 		if (active && (active.state === "queued" || active.state === "running")) return { ...active };
 		if (!input.sourceDir) throw new Error(`No LaTeX source is available for ${input.meta.id}; run /arxiv pull first.`);
@@ -81,7 +83,7 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 		jobs.set(job.jobId, job);
 		controllers.set(job.jobId, controller);
 		pending.set(job.jobId, { input, controller });
-		activePaperJobs.set(job.paperId, job.jobId);
+		activePaperJobs.set(key, job.jobId);
 		queue.push(job.jobId);
 		void pump();
 		return { ...job };
@@ -91,7 +93,7 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 		job.state = "running";
 		job.phase = "Converting LaTeX to Markdown";
 		const sourceDir = input.sourceDir;
-		const markdownPath = join(input.paperDir, `${job.paperId}.md`);
+		const markdownPath = resolve(input.outputFile);
 		try {
 			const result = await convertSourceDir(
 				{
@@ -126,7 +128,8 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 		} finally {
 			job.finishedAt = new Date().toISOString();
 			controllers.delete(job.jobId);
-			if (activePaperJobs.get(job.paperId) === job.jobId) activePaperJobs.delete(job.paperId);
+			const key = `${job.paperId}\u0000${resolve(input.outputFile)}`;
+			if (activePaperJobs.get(key) === job.jobId) activePaperJobs.delete(key);
 		}
 	}
 

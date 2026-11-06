@@ -6,7 +6,8 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
+import { readPaperManifest } from "../arxiv/pull.ts";
 import { listDir } from "../util/fsx.ts";
 
 export interface LocateResult {
@@ -50,6 +51,13 @@ export async function locateMarkdown(input: {
 
 	if (input.id) {
 		const paperDir = join(input.papersDir, input.id);
+		const manifest = await readPaperManifest(join(paperDir, "manifest.json"));
+		const manifestMarkdown = manifest?.outputs?.markdown;
+		if (typeof manifestMarkdown === "string" && manifestMarkdown.length > 0) {
+			const fromManifest = considerFile(isAbsolute(manifestMarkdown) ? manifestMarkdown : resolve(paperDir, manifestMarkdown));
+			if (fromManifest) return { markdownPath: fromManifest, searched };
+		}
+
 		const namedAtRoot = considerFile(join(paperDir, `${input.id}.md`));
 		if (namedAtRoot) return { markdownPath: namedAtRoot, searched };
 

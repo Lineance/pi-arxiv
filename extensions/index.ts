@@ -71,6 +71,7 @@ async function queueMarkdown(
 		papersDir: string;
 		jobs: ReturnType<typeof createMarkdownJobManager>;
 		exec: ExecLike;
+		outFile?: string;
 		force?: boolean;
 	},
 ) {
@@ -80,6 +81,7 @@ async function queueMarkdown(
 	const meta = await resolveArxivPaper(parsed.id);
 	const paperDir = join(config.papersDir, parsed.id);
 	const sourceDir = join(paperDir, "source");
+	const outputFile = options.outFile ? resolve(options.cwd, options.outFile) : join(paperDir, `${parsed.id}.md`);
 	const manifestPath = join(paperDir, "manifest.json");
 	const manifest = await readPaperManifest(manifestPath);
 	if (!manifest || !(await exists(sourceDir)))
@@ -92,6 +94,7 @@ async function queueMarkdown(
 		manifest,
 		config,
 		exec: options.exec,
+		outputFile,
 		...(options.force !== undefined ? { force: options.force } : {}),
 	});
 }
@@ -155,13 +158,15 @@ function queueRead({ command, ctx, pi, config }: CommandServices): void {
 }
 
 async function handleMarkdown({ command, ctx, pi, config, jobs, exec }: CommandServices): Promise<void> {
-	if (!command.query) throw new Error("Usage: /arxiv markdown <id> [--force]");
+	if (!command.query) throw new Error("Usage: /arxiv markdown <id> [--out=<path>] [--force]");
+	const outFile = flagString(command.flags, "out") ?? flagString(command.flags, "out-file");
 	const job = await queueMarkdown(command.query, {
 		pi,
 		cwd: ctx.cwd,
 		papersDir: config.papersDir,
 		jobs,
 		exec,
+		...(outFile ? { outFile } : {}),
 		force: flagEnabled(command.flags, "force"),
 	});
 	ctx.ui.notify(`Markdown ${job.state}: ${job.jobId} (${job.paperId}). Check with /arxiv status ${job.jobId}.`, "info");
@@ -186,7 +191,7 @@ function showHelp(ctx: ExtensionCommandContext, error: boolean): void {
 			"/arxiv search <query> [--limit=5]",
 			"/arxiv pull <id|url|title> [--version=v1] [--force]",
 			"/arxiv read <id> --section=<title> | --pages=1-2 [--format=text|image]",
-			"/arxiv markdown <id> [--force]",
+			"/arxiv markdown <id> [--out=<path>] [--force]",
 			"/arxiv status [job-id|paper-id]",
 			"/arxiv diff <id> --from=v1 --to=v2",
 		].join("\n"),

@@ -4,7 +4,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -149,6 +149,39 @@ describe("arxiv_pull", () => {
 		expect(job.markdownPath).toBe(join(root, "papers", "9999.99999", "9999.99999.md"));
 		if (!job.markdownPath) throw new Error("Markdown path missing from completed job");
 		expect(existsSync(job.markdownPath)).toBe(true);
+	});
+
+	it("supports an explicit Markdown output path and discovers it through the manifest", async () => {
+		stubFetch();
+		const tools = load();
+		await call(tools, "arxiv_pull", { query: "9999.99999" }, root);
+		const outFile = join(root, "markdown", "9999.99999.md");
+		const started = await call(tools, "arxiv_markdown", { id: "9999.99999", outFile }, root);
+		const jobId = (started.structuredContent as { jobId: string }).jobId;
+
+		let status: ToolResult | undefined;
+		for (let attempt = 0; attempt < 200; attempt++) {
+			status = await call(tools, "arxiv_status", { id: jobId }, root);
+			const jobs = (status.structuredContent as { jobs: Array<{ state: string }> }).jobs;
+			if (jobs[0]?.state === "completed" || jobs[0]?.state === "failed") break;
+			await new Promise((resolve) => setTimeout(resolve, 25));
+		}
+		const job = (status?.structuredContent as { jobs: Array<{ state: string; markdownPath?: string }> } | undefined)?.jobs[0];
+		if (!job) throw new Error("Markdown job status was not returned");
+		expect(job.state).toBe("completed");
+		expect(job.markdownPath).toBe(outFile);
+		expect(existsSync(outFile)).toBe(true);
+
+		const manifestPath = join(root, "papers", "9999.99999", "manifest.json");
+		const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as { outputs?: { markdown?: string } };
+		expect(manifest.outputs?.markdown).toBe(outFile);
+
+		const section = await call(tools, "paper_section", { id: "9999.99999", section: "S" }, root);
+		expect(section.structuredContent).toMatchObject({ markdownPath: outFile });
+
+		const indexed = await call(tools, "papers_index", {}, root);
+		const entries = indexed.structuredContent as { entries: Array<{ id: string; hasMarkdown: boolean }> };
+		expect(entries.entries.find((entry) => entry.id === "9999.99999")?.hasMarkdown).toBe(true);
 	});
 
 	it("preserves a generated Markdown file when sources are force-pulled", async () => {

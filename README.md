@@ -70,7 +70,7 @@ In the agent:
 
 ```
 arxiv_pull   { query: "9999.99999" }                                  # download PDF + LaTeX + metadata, no conversion
-arxiv_markdown { id: "9999.99999" }                                   # queue a separate background conversion
+arxiv_markdown { id: "9999.99999", outFile: "./markdown/9999.99999.md" }                 # queue conversion to an explicit path
 arxiv_status { id: "<job-id>" }                                       # poll current-session job status
 arxiv_read   { id: "9999.99999", section: "3.2" }                    # HTML first, local Markdown fallback
 arxiv_read   { id: "9999.99999", pageStart: 4, pageEnd: 5 }            # PDF text by default
@@ -92,14 +92,14 @@ Or as a command:
 /arxiv pull 9999.99999
 /arxiv read 9999.99999 --section=3.2
 /arxiv read 9999.99999 --pages=4-5 --format=image
-/arxiv markdown 9999.99999
+/arxiv markdown 9999.99999 --out=./markdown/9999.99999.md
 /arxiv status
 /arxiv diff 9999.99999 --from=v1 --to=v2
 ```
 
 `pull` downloads only. Markdown conversion is a separate background task; `status` reports jobs from the current Pi session. Section reads prefer arXiv HTML, then existing local Markdown. If neither is available, request PDF pages explicitly. PDF page reads require a prior pull and support text (default) or rendered images.
 
-`--papers-dir` overrides the corpus root. Downloaded sources stay in `<papersDir>/<id>/source/`; generated Markdown is stored at `<papersDir>/<id>/<id>.md`, next to the PDF and manifest. The `arxiv_pull` tool's `destDir` names one paper's own directory.
+`--papers-dir` overrides the corpus root. Downloaded sources stay in `<papersDir>/<id>/source/`; generated Markdown defaults to `<papersDir>/<id>/<id>.md`, but `arxiv_markdown` and `paper_markdown` accept an explicit output path outside the source directory. The manifest records the generated Markdown path so `paper_section`, `paper_search`, and `paper_repair` can find it. The `arxiv_pull` tool's `destDir` names one paper's own directory.
 
 ## Configuration
 

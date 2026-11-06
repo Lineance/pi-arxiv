@@ -8,7 +8,7 @@
  * filesystem, `formatReport` is pure, which is what makes the tool testable.
  */
 
-import { basename, extname, join } from "node:path";
+import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { cachePathFor, digestSources, outputExclusions, readCache } from "../convert/cache.ts";
 import { listDir, readText, statOf } from "../util/fsx.ts";
 
@@ -73,8 +73,11 @@ interface ManifestShape {
 const PDF_EXT = ".pdf";
 
 /** Prefer the path recorded in the manifest; fall back to what the scan found. */
-function resolveMarkdown(manifestMarkdown: unknown, fallback: string | undefined): string | undefined {
-	if (typeof manifestMarkdown === "string" && manifestMarkdown.length > 0) return manifestMarkdown;
+async function resolveMarkdown(paperDir: string, manifestMarkdown: unknown, fallback: string | undefined): Promise<string | undefined> {
+	if (typeof manifestMarkdown === "string" && manifestMarkdown.length > 0) {
+		const candidate = isAbsolute(manifestMarkdown) ? manifestMarkdown : resolve(paperDir, manifestMarkdown);
+		if ((await statOf(candidate)) > 0) return candidate;
+	}
 	return fallback;
 }
 
@@ -121,8 +124,8 @@ async function inspectEntry(papersDir: string, name: string, files: Awaited<Retu
 			if (typeof parsed.title === "string") entry.title = parsed.title;
 			if (typeof parsed.version === "string") entry.version = parsed.version;
 			if (typeof parsed.fetchedAt === "string") entry.fetchedAt = parsed.fetchedAt;
-			const fromManifest = resolveMarkdown(parsed.outputs?.markdown, entry.markdown);
-			if (fromManifest && !entry.markdown) entry.markdown = fromManifest;
+			const fromManifest = await resolveMarkdown(dir, parsed.outputs?.markdown, entry.markdown);
+			if (fromManifest) entry.markdown = fromManifest;
 		} catch (error) {
 			entry.issues.push({
 				kind: "broken-manifest",

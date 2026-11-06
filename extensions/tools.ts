@@ -209,9 +209,14 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 			name: "arxiv_markdown",
 			label: "Build paper Markdown",
 			description:
-				"Queue clean Markdown conversion for a paper already pulled into the local library. Returns immediately with a session-scoped job id; poll arxiv_status for completion.",
+				"Queue clean Markdown conversion for a paper already pulled into the local paper library. Returns immediately with a session-scoped job id; poll arxiv_status for completion. An explicit outFile may place Markdown outside the paper directory.",
 			promptSnippet: "arxiv_markdown — start a separate background conversion of a pulled LaTeX source",
-			parameters: Type.Object({ id: Type.String(), papersDir: Type.Optional(Type.String()), force: Type.Optional(Type.Boolean()) }),
+			parameters: Type.Object({
+				id: Type.String(),
+				papersDir: Type.Optional(Type.String()),
+				outFile: Type.Optional(Type.String({ description: "Markdown output path; default <papersDir>/<id>/<id>.md" })),
+				force: Type.Optional(Type.Boolean()),
+			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 			outputSchema: Type.Object({ jobId: Type.String(), paperId: Type.String(), state: Type.String(), phase: Type.String() }),
 			async execute(_id, params, _signal, _onUpdate, ctx: ExtensionToolContext) {
@@ -221,6 +226,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 				const meta = await resolveArxivPaper(parsed.id, { signal: _signal });
 				const paperDir = join(config.papersDir, parsed.id);
 				const sourceDir = join(paperDir, "source");
+				const outputFile = params.outFile ? resolve(ctx.cwd, params.outFile) : join(paperDir, `${parsed.id}.md`);
 				const manifestPath = join(paperDir, "manifest.json");
 				const manifest = await readPaperManifest(manifestPath);
 				if (!manifest || !(await exists(sourceDir)))
@@ -233,6 +239,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 					manifest,
 					config,
 					exec,
+					outputFile,
 					...(params.force !== undefined ? { force: params.force } : {}),
 				});
 				const jobContent = { jobId: job.jobId, paperId: job.paperId, state: job.state, phase: job.phase };
