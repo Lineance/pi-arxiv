@@ -82,6 +82,7 @@ paper_section { id: "9999.99999", section: "3.2" }                    # read con
 paper_repair { id: "9999.99999" }                                      # preview before explicit apply=true
 papers_index {}                                                        # inventory the local library
 paper_markdown { sourceDir: "./my-paper" }                             # synchronously convert a local LaTeX directory
+paper_markdown_job { sourceDir: "./my-paper", outFile: "./markdown/my-paper.md" } # queue conversion asynchronously
 paper_toolchain {}                                                      # pandoc / pdftoppm / pdftotext
 ```
 
@@ -97,7 +98,7 @@ Or as a command:
 /arxiv diff 9999.99999 --from=v1 --to=v2
 ```
 
-`pull` downloads only. Markdown conversion is a separate background task; `status` reports jobs from the current Pi session. Section reads prefer arXiv HTML, then existing local Markdown. If neither is available, request PDF pages explicitly. PDF page reads require a prior pull and support text (default) or rendered images.
+- `paper_markdown` converts a local LaTeX directory synchronously. `paper_markdown_job` queues the same conversion asynchronously and reports through `arxiv_status`; both accept an explicit output path.
 
 `--papers-dir` overrides the corpus root. Downloaded sources stay in `<papersDir>/<id>/source/`; generated Markdown defaults to `<papersDir>/<id>/<id>.md`, but `arxiv_markdown` and `paper_markdown` accept an explicit output path outside the source directory. The manifest records the generated Markdown path so `paper_section`, `paper_search`, and `paper_repair` can find it. The `arxiv_pull` tool's `destDir` names one paper's own directory.
 

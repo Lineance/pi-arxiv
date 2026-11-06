@@ -87,8 +87,8 @@ async function queueMarkdown(
 	if (!manifest || !(await exists(sourceDir)))
 		throw new Error(`No pulled LaTeX source found for ${parsed.id}; run /arxiv pull ${parsed.id} first.`);
 	return options.jobs.start({
+		paperId: parsed.id,
 		meta,
-		paperDir,
 		sourceDir,
 		manifestPath,
 		manifest,

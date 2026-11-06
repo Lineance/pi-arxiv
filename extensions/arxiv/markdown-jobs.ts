@@ -20,15 +20,16 @@ export interface MarkdownJob {
 	warnings: ConvertResult["warnings"];
 }
 
-interface MarkdownJobInput {
-	meta: ArxivMeta;
-	paperDir: string;
+export interface MarkdownJobInput {
+	paperId: string;
+	meta?: ArxivMeta | undefined;
 	sourceDir: string;
-	manifestPath: string;
-	manifest: Manifest;
+	manifestPath?: string | undefined;
+	manifest?: Manifest | undefined;
 	config: ArxivConfig;
 	exec: ExecLike;
 	outputFile: string;
+	keepIntermediate?: boolean | undefined;
 	force?: boolean;
 }
 
@@ -65,15 +66,15 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 	}
 
 	function start(input: MarkdownJobInput): MarkdownJob {
-		const key = `${input.meta.id}\u0000${resolve(input.outputFile)}`;
+		const key = `${input.paperId}\u0000${resolve(input.outputFile)}`;
 		const activeId = activePaperJobs.get(key);
 		const active = activeId ? jobs.get(activeId) : undefined;
 		if (active && (active.state === "queued" || active.state === "running")) return { ...active };
-		if (!input.sourceDir) throw new Error(`No LaTeX source is available for ${input.meta.id}; run /arxiv pull first.`);
+		if (!input.sourceDir) throw new Error(`No LaTeX source is available for ${input.paperId}.`);
 
 		const job: MarkdownJob = {
 			jobId: randomUUID(),
-			paperId: input.meta.id,
+			paperId: input.paperId,
 			state: "queued",
 			phase: "Waiting to convert",
 			startedAt: new Date().toISOString(),
@@ -103,6 +104,7 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 					figureDpi: input.config.figureDpi,
 					tableMode: input.config.tableMode,
 					arxivMeta: input.meta,
+					keepIntermediate: input.keepIntermediate,
 					force: input.force,
 				},
 				{ exec: input.exec, signal: controller.signal, log: (phase) => (job.phase = phase) },
@@ -113,12 +115,14 @@ export function createMarkdownJobManager(): MarkdownJobManager {
 				job.error = result.warnings.find((warning) => warning.level === "error")?.message ?? "Markdown conversion failed";
 				return;
 			}
-			input.manifest.outputs ??= {};
-			input.manifest.warnings ??= [];
-			input.manifest.outputs.markdown = result.markdownPath;
-			input.manifest.outputs.conversion = result.stats;
-			input.manifest.warnings = [...input.manifest.warnings, ...result.warnings];
-			await writeFileQueued(input.manifestPath, `${JSON.stringify(input.manifest, null, 2)}\n`);
+			if (input.manifest && input.manifestPath) {
+				input.manifest.outputs ??= {};
+				input.manifest.warnings ??= [];
+				input.manifest.outputs.markdown = result.markdownPath;
+				input.manifest.outputs.conversion = result.stats;
+				input.manifest.warnings = [...input.manifest.warnings, ...result.warnings];
+				await writeFileQueued(input.manifestPath, `${JSON.stringify(input.manifest, null, 2)}\n`);
+			}
 			job.state = "completed";
 			job.markdownPath = result.markdownPath;
 			job.phase = result.cached ? "Reused cached Markdown" : "Markdown ready";

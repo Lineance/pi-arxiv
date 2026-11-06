@@ -100,6 +100,28 @@ describe("paper_markdown", () => {
 		const markdownPath = join(sourceDir, "paper.md");
 		expect(existsSync(`${markdownPath}.cache.json`)).toBe(true);
 	});
+	describe("paper_markdown_job", () => {
+		it("converts an arbitrary local source asynchronously", async () => {
+			const sourceDir = await makePaper();
+			const outFile = join(root, "async", "paper.md");
+			const tools = load();
+			const started = await call(tools, "paper_markdown_job", { sourceDir, outFile, figures: false }, root);
+			const jobId = (started.structuredContent as { jobId: string }).jobId;
+
+			let status: ToolResult | undefined;
+			for (let attempt = 0; attempt < 200; attempt++) {
+				status = await call(tools, "arxiv_status", { id: jobId }, root);
+				const jobs = (status.structuredContent as { jobs: Array<{ state: string }> }).jobs;
+				if (jobs[0]?.state === "completed" || jobs[0]?.state === "failed") break;
+				await new Promise((resolve) => setTimeout(resolve, 25));
+			}
+			const job = (status?.structuredContent as { jobs: Array<{ state: string; markdownPath?: string }> } | undefined)?.jobs[0];
+			if (!job) throw new Error("Markdown job status was not returned");
+			expect(job.state).toBe("completed");
+			expect(job.markdownPath).toBe(outFile);
+			expect(existsSync(outFile)).toBe(true);
+		});
+	});
 });
 
 describe("arxiv_pull", () => {

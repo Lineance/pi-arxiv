@@ -7,7 +7,7 @@
  * is read with the normal file tools.
  */
 
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -232,8 +232,8 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 				if (!manifest || !(await exists(sourceDir)))
 					throw new Error(`No pulled LaTeX source found for ${parsed.id}; run /arxiv pull ${parsed.id} first.`);
 				const job = jobs.start({
+					paperId: parsed.id,
 					meta,
-					paperDir,
 					sourceDir,
 					manifestPath,
 					manifest,
@@ -284,6 +284,49 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 		}),
 	);
 
+	pi.registerTool(
+		defineTool({
+			name: "paper_markdown_job",
+			label: "Queue LaTeX to Markdown",
+			description:
+				"Queue an asynchronous Markdown conversion for any local LaTeX source directory. Returns a session-scoped job id; poll arxiv_status for completion.",
+			promptSnippet: "paper_markdown_job — queue an asynchronous conversion from any local LaTeX directory",
+			parameters: Type.Object({
+				sourceDir: Type.String({ description: "Directory containing main.tex and related assets" }),
+				outFile: Type.Optional(Type.String({ description: "Markdown output path; default <sourceDir>/<dir>.md" })),
+				figures: Type.Optional(Type.Boolean({ description: "Rasterize figure PDFs to PNG" })),
+				tableMode: Type.Optional(Type.String({ description: "gfm (default) or html" })),
+				keepIntermediate: Type.Optional(Type.Boolean({ description: "Also write raw pandoc output" })),
+				force: Type.Optional(Type.Boolean({ description: "Ignore a valid conversion cache" })),
+			}),
+			annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+			outputSchema: Type.Object({ jobId: Type.String(), paperId: Type.String(), state: Type.String(), phase: Type.String() }),
+			async execute(_id, params, _signal, _onUpdate, ctx: ExtensionToolContext) {
+				const sourceDir = resolve(ctx.cwd, params.sourceDir);
+				const sourceName = basename(sourceDir).toLowerCase() === "source" ? basename(dirname(sourceDir)) : basename(sourceDir);
+				const outputFile = params.outFile ? resolve(ctx.cwd, params.outFile) : join(sourceDir, `${sourceName}.md`);
+				const config = resolveConfig(pi, ctx.cwd, {
+					figures: params.figures,
+					tableMode: params.tableMode === "html" ? "html" : undefined,
+				});
+				const job = jobs.start({
+					paperId: sourceName || "paper",
+					sourceDir,
+					config,
+					exec,
+					outputFile,
+					...(params.keepIntermediate !== undefined ? { keepIntermediate: params.keepIntermediate } : {}),
+					...(params.force !== undefined ? { force: params.force } : {}),
+				});
+				const jobContent = { jobId: job.jobId, paperId: job.paperId, state: job.state, phase: job.phase };
+				return {
+					content: [{ type: "text", text: `Markdown ${job.state}: ${job.jobId} (${job.paperId})` }],
+					details: jobContent,
+					structuredContent: jobContent,
+				};
+			},
+		}),
+	);
 	registerArxivReadTool(pi, exec);
 
 	pi.registerTool(

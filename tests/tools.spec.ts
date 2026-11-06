@@ -151,7 +151,7 @@ describe("configuration precedence", () => {
 });
 
 describe("tool registration", () => {
-	it("registers the twelve tools", () => {
+	it("registers the thirteen tools", () => {
 		const { tools } = loadTools();
 		expect([...tools.keys()].sort()).toEqual([
 			"arxiv_diff",
@@ -161,6 +161,7 @@ describe("tool registration", () => {
 			"arxiv_read",
 			"arxiv_status",
 			"paper_markdown",
+			"paper_markdown_job",
 			"paper_repair",
 			"paper_search",
 			"paper_section",
@@ -177,6 +178,7 @@ describe("tool registration", () => {
 		"arxiv_read",
 		"arxiv_status",
 		"paper_markdown",
+		"paper_markdown_job",
 		"paper_repair",
 		"paper_search",
 		"paper_section",
