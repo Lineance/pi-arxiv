@@ -98,6 +98,76 @@ describe("first pull", () => {
 	});
 });
 
+describe("resume downloads", () => {
+	it("resumes a partial artifact with Range and reports progress", async () => {
+		const firstHalf = PDF_BYTES.subarray(0, 8);
+		const secondHalf = PDF_BYTES.subarray(8);
+		const pdfPath = join(dir, "9999.99999.pdf");
+		await writeFile(`${pdfPath}.part`, firstHalf);
+		await writeFile(`${pdfPath}.part.json`, JSON.stringify({ url: META.pdfUrl, etag: '"v1"' }));
+		const ranges: string[] = [];
+		const progress: Array<{ receivedBytes: number; resumed: boolean; percent?: number | undefined }> = [];
+		const fetchImpl: typeof fetch = async (_input, init) => {
+			const headers = new Headers(init?.headers);
+			if (headers.get("range")) ranges.push(headers.get("range") as string);
+			return new Response(new Uint8Array(secondHalf), {
+				status: 206,
+				headers: { "content-range": `bytes=${firstHalf.length}-${PDF_BYTES.length - 1}/${PDF_BYTES.length}`, etag: '"v1"' },
+			});
+		};
+
+		const result = await pull(META, {
+			destDir: dir,
+			parts: ["pdf"],
+			fetchImpl,
+			onProgress: (item) => progress.push(item),
+		});
+
+		expect(ranges).toEqual([`bytes=${firstHalf.length}-`]);
+		expect(await readFile(pdfPath)).toEqual(PDF_BYTES);
+		expect(existsSync(`${pdfPath}.part`)).toBe(false);
+		expect(existsSync(`${pdfPath}.part.json`)).toBe(false);
+		expect(progress.at(-1)).toMatchObject({ receivedBytes: PDF_BYTES.length, resumed: true, percent: 100 });
+		expect(result.pdfPath).toBe(pdfPath);
+	});
+
+	it("restarts when a server returns an invalid Content-Range", async () => {
+		const partial = Buffer.from("partial");
+		const complete = PDF_BYTES;
+		const pdfPath = join(dir, "9999.99999.pdf");
+		await writeFile(`${pdfPath}.part`, partial);
+		await writeFile(`${pdfPath}.part.json`, JSON.stringify({ url: META.pdfUrl }));
+		let calls = 0;
+		const fetchImpl: typeof fetch = async () => {
+			calls++;
+			if (calls === 1) return new Response(new Uint8Array(Buffer.from("wrong")), { status: 206, headers: { "content-range": "bytes=0-4/5" } });
+			return new Response(new Uint8Array(complete), { status: 200 });
+		};
+
+		await pull(META, { destDir: dir, parts: ["pdf"], fetchImpl });
+		expect(calls).toBe(2);
+		expect(await readFile(pdfPath)).toEqual(complete);
+	});
+
+	it("keeps a partial file when the response stream is interrupted", async () => {
+		const partial = Buffer.from("partial");
+		const fetchImpl: typeof fetch = async () => {
+			let chunks = 0;
+			const stream = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (chunks++ === 0) controller.enqueue(new Uint8Array(partial));
+					else controller.error(new Error("connection dropped"));
+				},
+			});
+			return new Response(stream, { status: 200 });
+		};
+
+		await expect(pull(META, { destDir: dir, parts: ["pdf"], fetchImpl })).rejects.toThrow("connection dropped");
+		expect(await readFile(join(dir, "9999.99999.pdf.part"))).toEqual(partial);
+		expect(existsSync(join(dir, "9999.99999.pdf.part.json"))).toBe(true);
+	});
+});
+
 describe("repeat pull", () => {
 	it("makes no requests and reports what it reused", async () => {
 		const first = stubFetch({ "/pdf/": PDF_BYTES, "/e-print/": SOURCE_ARCHIVE });

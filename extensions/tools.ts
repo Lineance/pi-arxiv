@@ -13,7 +13,7 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { parseArxivId } from "./arxiv/api.ts";
 import { createMarkdownJobManager, type MarkdownJob, type MarkdownJobManager } from "./arxiv/markdown-jobs.ts";
-import { readPaperManifest } from "./arxiv/pull.ts";
+import { readPaperManifest, type DownloadProgress } from "./arxiv/pull.ts";
 import { pullArxivPaper, resolveArxivPaper, searchArxiv } from "./arxiv/workflow.ts";
 import { LIB_VERSION, resolveConfig } from "./cfg.ts";
 import { registerArxivDiffTool } from "./compare/tool.ts";
@@ -60,6 +60,14 @@ function statsJson(stats: {
 
 function warningLines(warnings: ConvertWarning[]): string[] {
 	return summarizeWarnings(warnings, 8);
+}
+
+function formatDownloadProgress(progress: DownloadProgress): string {
+	const phase = progress.artifact === "pdf" ? "PDF" : "source";
+	const percent = progress.percent !== undefined ? ` ${progress.percent.toFixed(0)}%` : "";
+	const speed = progress.bytesPerSecond && progress.bytesPerSecond > 0 ? ` ${(progress.bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s` : "";
+	const eta = progress.etaMs !== undefined ? ` ETA ${Math.ceil(progress.etaMs / 1000)}s` : "";
+	return `Downloading ${phase}${percent} · ${(progress.receivedBytes / 1024 / 1024).toFixed(1)} MB${speed}${eta}${progress.resumed ? " · resumed" : ""}`;
 }
 
 /** Model-facing digest of one paper: citation line plus a bounded abstract. */
@@ -176,6 +184,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 					libVersion: LIB_VERSION,
 					onRetry: (attempt, error) =>
 						onUpdate?.({ content: [{ type: "text", text: `retry ${attempt}: ${error.message}` }], details: undefined }),
+					onProgress: (progress) => onUpdate?.({ content: [{ type: "text", text: formatDownloadProgress(progress) }], details: undefined }),
 				});
 				const lines = [
 					`${meta.id}${meta.version ?? ""} — ${meta.title}`,

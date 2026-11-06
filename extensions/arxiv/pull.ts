@@ -3,7 +3,7 @@
  * that makes the whole directory reproducible and auditable.
  */
 
-import { readFile, rm } from "node:fs/promises";
+import { open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { ArxivMeta, ConvertStats, ConvertWarning } from "../types.ts";
@@ -12,6 +12,16 @@ import { fetchWithRetry, type HttpOptions } from "../util/http.ts";
 import { extractTarGzToDir, extractTarToDir } from "../util/tar.ts";
 
 export type PullPart = "pdf" | "source" | "abs";
+
+export interface DownloadProgress {
+	artifact: "pdf" | "source";
+	receivedBytes: number;
+	totalBytes?: number | undefined;
+	bytesPerSecond?: number | undefined;
+	etaMs?: number | undefined;
+	percent?: number | undefined;
+	resumed: boolean;
+}
 
 export interface PullOptions {
 	destDir: string;
@@ -25,6 +35,7 @@ export interface PullOptions {
 	/** Injectable for tests; defaults to the global fetch. */
 	fetchImpl?: typeof fetch | undefined;
 	onRetry?: HttpOptions["onRetry"];
+	onProgress?: ((progress: DownloadProgress) => void) | undefined;
 }
 
 /**
@@ -85,34 +96,136 @@ function attemptTimeoutMs(timeoutMs: number): number {
 	return Math.max(15_000, Math.min(timeoutMs, 600_000));
 }
 
-/** A download request: the HTTP options plus the caller's overall budget. */
-type DownloadOptions = HttpOptions & { timeoutMs: number };
+interface DownloadState {
+	url: string;
+	etag?: string | undefined;
+	lastModified?: string | undefined;
+}
 
-async function download(url: string, options: DownloadOptions): Promise<Buffer> {
-	const response = await fetchWithRetry(url, {
-		...options,
-		timeoutMs: attemptTimeoutMs(options.timeoutMs),
-		headers: { accept: "*/*", ...options.headers },
-	});
-	if (!response.body) {
-		const buffer = Buffer.from(await response.arrayBuffer());
-		if (buffer.length === 0) throw new Error(`empty response for ${url}`);
-		return buffer;
-	}
-	const reader = response.body.getReader();
-	const chunks: Buffer[] = [];
+interface DownloadOptions extends HttpOptions {
+	timeoutMs: number;
+	artifact: DownloadProgress["artifact"];
+	onProgress?: PullOptions["onProgress"];
+}
+
+function sidecarPath(path: string): string {
+	return `${path}.part.json`;
+}
+
+async function readDownloadState(path: string): Promise<DownloadState | undefined> {
 	try {
-		while (true) {
-			const part = await reader.read();
-			if (part.done) break;
-			if (part.value?.byteLength) chunks.push(Buffer.from(part.value));
+		const parsed = JSON.parse(await readFile(path, "utf8")) as DownloadState;
+		return typeof parsed.url === "string" ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function totalFromResponse(response: Response, received: number): number | undefined {
+	const range = response.headers.get("content-range");
+	const rangeMatch = range ? /\/(\d+)$/.exec(range) : undefined;
+	if (rangeMatch?.[1]) return Number(rangeMatch[1]);
+	const length = Number(response.headers.get("content-length"));
+	return Number.isFinite(length) && length >= 0 ? received + length : undefined;
+}
+
+function emitProgress(options: DownloadOptions, received: number, total: number | undefined, resumed: boolean, sample: { time: number; bytes: number }): void {
+	const now = Date.now();
+	if (now - sample.time < 250 && received !== total) return;
+	const bytesPerSecond = ((received - sample.bytes) / Math.max(1, now - sample.time)) * 1000;
+	sample.time = now;
+	sample.bytes = received;
+	const percent = total && total > 0 ? Math.min(100, (received / total) * 100) : undefined;
+	const etaMs = total && bytesPerSecond > 0 ? Math.max(0, ((total - received) / bytesPerSecond) * 1000) : undefined;
+	options.onProgress?.({ artifact: options.artifact, receivedBytes: received, ...(total !== undefined ? { totalBytes: total } : {}), bytesPerSecond, ...(percent !== undefined ? { percent } : {}), ...(etaMs !== undefined ? { etaMs } : {}), resumed });
+}
+
+async function downloadToFile(url: string, target: string, options: DownloadOptions): Promise<void> {
+	const partial = `${target}.part`;
+	const stateFile = sidecarPath(target);
+	let received = await sizeOf(partial);
+	let state = await readDownloadState(stateFile);
+	if (received <= 0 || !state || state.url !== url) {
+		received = 0;
+		state = undefined;
+		await rm(partial, { force: true });
+		await rm(stateFile, { force: true });
+	}
+
+	const headers: Record<string, string> = { accept: "*/*", "accept-encoding": "identity", ...options.headers };
+	const resumed = received > 0;
+	if (resumed) {
+		headers["range"] = `bytes=${received}-`;
+		const validator = state?.etag ?? state?.lastModified;
+		if (validator) headers["if-range"] = validator;
+	}
+
+	let response: Response;
+	try {
+		response = await fetchWithRetry(url, { ...options, timeoutMs: attemptTimeoutMs(options.timeoutMs), headers });
+	} catch (error) {
+		if (resumed && error instanceof Error && /HTTP 416/.test(error.message)) {
+			await rm(partial, { force: true });
+			await rm(stateFile, { force: true });
+			return await downloadToFile(url, target, { ...options, headers: { ...options.headers } });
+		}
+		throw error;
+	}
+
+	const rangeStart = /^bytes=(\d+)-/.exec(response.headers.get("content-range") ?? "")?.[1];
+	const append = resumed && response.status === 206 && rangeStart === String(received);
+	if (resumed && response.status === 206 && !append) {
+		await rm(partial, { force: true });
+		await rm(stateFile, { force: true });
+		return await downloadToFile(url, target, { ...options, headers: { ...options.headers } });
+	}
+	if (resumed && !append) {
+		received = 0;
+		await rm(partial, { force: true });
+	}
+	const total = totalFromResponse(response, received);
+	const nextState: DownloadState = {
+		url,
+		...(response.headers.get("etag") ? { etag: response.headers.get("etag") as string } : state?.etag ? { etag: state.etag } : {}),
+		...(response.headers.get("last-modified") ? { lastModified: response.headers.get("last-modified") as string } : state?.lastModified ? { lastModified: state.lastModified } : {}),
+	};
+	await writeFile(stateFile, `${JSON.stringify(nextState, null, 2)}\n`);
+	await ensureDir(target.substring(0, Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\"))));
+	const handle = await open(partial, append ? "a" : "w");
+	const startedAt = Date.now();
+	const sample = { time: startedAt, bytes: received };
+	try {
+		if (!response.body) {
+			const buffer = Buffer.from(await response.arrayBuffer());
+			if (buffer.length === 0) throw new Error(`empty response for ${url}`);
+			await handle.write(buffer);
+			received += buffer.length;
+			emitProgress(options, received, total, append, sample);
+		} else {
+			const reader = response.body.getReader();
+			try {
+				while (true) {
+					options.signal?.throwIfAborted();
+					const part = await reader.read();
+					if (part.done) break;
+					if (part.value?.byteLength) {
+						await handle.write(part.value);
+						received += part.value.byteLength;
+						emitProgress(options, received, total, append, sample);
+					}
+				}
+			} finally {
+				reader.releaseLock();
+			}
 		}
 	} finally {
-		reader.releaseLock();
+		await handle.close();
 	}
-	const buffer = Buffer.concat(chunks);
-	if (buffer.length === 0) throw new Error(`empty response for ${url}`);
-	return buffer;
+	if (received === 0) throw new Error(`empty response for ${url}`);
+	emitProgress(options, received, total, append, { time: 0, bytes: 0 });
+	await rm(target, { force: true });
+	await rename(partial, target);
+	await rm(stateFile, { force: true });
 }
 
 /**
@@ -209,12 +322,13 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 	const sourceDir = join(destDir, "source");
 	const manifestPath = join(destDir, "manifest.json");
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-	const downloadOptions: DownloadOptions = {
+	const downloadOptions: Omit<DownloadOptions, "artifact"> = {
 		timeoutMs,
 		retries: 0,
 		signal: options.signal,
 		fetchImpl: options.fetchImpl,
 		onRetry: options.onRetry,
+		onProgress: options.onProgress,
 	};
 
 	const warnings: ConvertWarning[] = [];
@@ -280,7 +394,7 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 		if (reusable) {
 			reused.push(pdfPath);
 		} else {
-			await writeFileQueued(pdfPath, await download(pdfUrl, downloadOptions));
+			await downloadToFile(pdfUrl, pdfPath, { ...downloadOptions, artifact: "pdf" });
 		}
 		options.signal?.throwIfAborted();
 		result.pdfPath = pdfPath;
@@ -304,9 +418,8 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 			if (reusable) {
 				reused.push(archive);
 			} else {
-				let payload: Buffer;
 				try {
-					payload = await download(archiveUrl, downloadOptions);
+					await downloadToFile(archiveUrl, archive, { ...downloadOptions, artifact: "source" });
 				} catch (firstError) {
 					const fallbackUrl = alternateSourceUrl(meta, version);
 					if (fallbackUrl === archiveUrl) throw firstError;
@@ -315,9 +428,8 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 						level: "info",
 						message: `source endpoint failed; retrying via ${fallbackUrl}`,
 					});
-					payload = await download(fallbackUrl, downloadOptions);
+					await downloadToFile(fallbackUrl, archive, { ...downloadOptions, artifact: "source" });
 				}
-				await writeFileQueued(archive, payload);
 			}
 			options.signal?.throwIfAborted();
 			const buffer = await readFile(archive);
