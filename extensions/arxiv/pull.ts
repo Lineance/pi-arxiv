@@ -170,6 +170,7 @@ async function downloadToFile(url: string, target: string, options: DownloadOpti
 	const headers: Record<string, string> = { accept: "*/*", "accept-encoding": "identity", ...options.headers };
 	const resumed = received > 0;
 	if (resumed) {
+		// biome-ignore lint/complexity/useLiteralKeys: HTTP header names are represented as dynamic keys.
 		headers["range"] = `bytes=${received}-`;
 		const validator = state?.etag ?? state?.lastModified;
 		if (validator) headers["if-range"] = validator;

@@ -150,6 +150,22 @@ describe("resume downloads", () => {
 		expect(await readFile(pdfPath)).toEqual(complete);
 	});
 
+	it("restarts after an unsatisfiable range response", async () => {
+		const partial = Buffer.from("partial");
+		const pdfPath = join(dir, "9999.99999.pdf");
+		await writeFile(`${pdfPath}.part`, partial);
+		await writeFile(`${pdfPath}.part.json`, JSON.stringify({ url: META.pdfUrl }));
+		let calls = 0;
+		const fetchImpl: typeof fetch = async (_input, init) => {
+			calls++;
+			if (new Headers(init?.headers).has("range")) return new Response(null, { status: 416, statusText: "Range Not Satisfiable" });
+			return new Response(new Uint8Array(PDF_BYTES), { status: 200 });
+		};
+
+		await pull(META, { destDir: dir, parts: ["pdf"], fetchImpl });
+		expect(calls).toBe(2);
+		expect(await readFile(pdfPath)).toEqual(PDF_BYTES);
+	});
 	it("keeps a partial file when the response stream is interrupted", async () => {
 		const partial = Buffer.from("partial");
 		const fetchImpl: typeof fetch = async () => {
@@ -283,6 +299,17 @@ describe("failure handling", () => {
 		expect(existsSync(join(dir, "cancelled"))).toBe(false);
 	});
 
+	it("falls back to the alternate source endpoint", async () => {
+		const fetchImpl: typeof fetch = async (input) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.includes("export.arxiv.org")) return new Response(new Uint8Array(SOURCE_ARCHIVE), { status: 200 });
+			return new Response("temporary source failure", { status: 503, statusText: "Unavailable" });
+		};
+
+		const result = await pull(META, { destDir: dir, parts: ["source"], fetchImpl });
+		expect(result.sourceDir).toBe(join(dir, "source"));
+		expect(result.warnings.some((warning) => /retrying via/.test(warning.message))).toBe(true);
+	});
 	it("reports an HTTP failure as a warning instead of throwing", async () => {
 		const stub = stubFetch({});
 
@@ -294,6 +321,14 @@ describe("failure handling", () => {
 });
 
 describe("e-print shapes", () => {
+	it("renders optional metadata fields in abs.md", async () => {
+		const meta = { ...META, updated: "2026-10-01T00:00:00Z", doi: "10.1234/example", journalRef: "Example Journal", comment: "Camera-ready" };
+		const result = await pull(meta, { destDir: dir, parts: ["abs"], fetchImpl: stubFetch({}).fetch });
+		const abs = await readFile(result.absPath as string, "utf8");
+		expect(abs).toContain("**DOI:** 10.1234/example");
+		expect(abs).toContain("**Journal ref:** Example Journal");
+		expect(abs).toContain("**Comment:** Camera-ready");
+	});
 	it("normalises a single gzipped .tex into source/main.tex", async () => {
 		const stub = stubFetch({ "/e-print/": gzipSync(Buffer.from("\\documentclass{article}")) });
 
@@ -304,6 +339,14 @@ describe("e-print shapes", () => {
 		expect(await readFile(join(dir, "source", "main.tex"), "utf8")).toBe("\\documentclass{article}");
 	});
 
+	it("normalises a plain .tex e-print into source/main.tex", async () => {
+		const stub = stubFetch({ "/e-print/": Buffer.from("\\documentclass{article}") });
+
+		const result = await pull(META, { destDir: dir, parts: ["source"], fetchImpl: stub.fetch });
+
+		expect(result.extracted).toEqual(["main.tex"]);
+		expect(await readFile(join(dir, "source", "main.tex"), "utf8")).toBe("\\documentclass{article}");
+	});
 	it("keeps an unrecognised container instead of guessing", async () => {
 		const stub = stubFetch({ "/e-print/": Buffer.from("not an archive at all") });
 
