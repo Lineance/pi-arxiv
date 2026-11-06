@@ -311,7 +311,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 			outputSchema: Type.Object({ jobId: Type.String(), paperId: Type.String(), state: Type.String(), phase: Type.String() }),
-			execute(_id, params, _signal, _onUpdate, ctx: ExtensionToolContext) {
+			async execute(_id, params, _signal, _onUpdate, ctx: ExtensionToolContext) {
 				const sourceDir = resolve(ctx.cwd, params.sourceDir);
 				const sourceName = basename(sourceDir).toLowerCase() === "source" ? basename(dirname(sourceDir)) : basename(sourceDir);
 				const outputFile = params.outFile ? resolve(ctx.cwd, params.outFile) : join(sourceDir, `${sourceName}.md`);
