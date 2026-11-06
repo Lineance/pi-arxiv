@@ -6,4 +6,5 @@ tests/_out/
 
 # OS
 .DS_Store
-Thumbs.db
+# Local paper corpus
+papers/
