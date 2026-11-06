@@ -13,7 +13,7 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { parseArxivId } from "./arxiv/api.ts";
 import { createMarkdownJobManager, type MarkdownJob, type MarkdownJobManager } from "./arxiv/markdown-jobs.ts";
-import { readPaperManifest, type DownloadProgress } from "./arxiv/pull.ts";
+import { type DownloadProgress, readPaperManifest } from "./arxiv/pull.ts";
 import { pullArxivPaper, resolveArxivPaper, searchArxiv } from "./arxiv/workflow.ts";
 import { LIB_VERSION, resolveConfig } from "./cfg.ts";
 import { registerArxivDiffTool } from "./compare/tool.ts";
@@ -311,7 +311,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 			outputSchema: Type.Object({ jobId: Type.String(), paperId: Type.String(), state: Type.String(), phase: Type.String() }),
-			async execute(_id, params, _signal, _onUpdate, ctx: ExtensionToolContext) {
+			execute(_id, params, _signal, _onUpdate, ctx: ExtensionToolContext) {
 				const sourceDir = resolve(ctx.cwd, params.sourceDir);
 				const sourceName = basename(sourceDir).toLowerCase() === "source" ? basename(dirname(sourceDir)) : basename(sourceDir);
 				const outputFile = params.outFile ? resolve(ctx.cwd, params.outFile) : join(sourceDir, `${sourceName}.md`);

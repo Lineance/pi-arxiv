@@ -130,7 +130,13 @@ function totalFromResponse(response: Response, received: number): number | undef
 	return Number.isFinite(length) && length >= 0 ? received + length : undefined;
 }
 
-function emitProgress(options: DownloadOptions, received: number, total: number | undefined, resumed: boolean, sample: { time: number; bytes: number }): void {
+function emitProgress(
+	options: DownloadOptions,
+	received: number,
+	total: number | undefined,
+	resumed: boolean,
+	sample: { time: number; bytes: number },
+): void {
 	const now = Date.now();
 	if (now - sample.time < 250 && received !== total) return;
 	const bytesPerSecond = ((received - sample.bytes) / Math.max(1, now - sample.time)) * 1000;
@@ -138,7 +144,15 @@ function emitProgress(options: DownloadOptions, received: number, total: number 
 	sample.bytes = received;
 	const percent = total && total > 0 ? Math.min(100, (received / total) * 100) : undefined;
 	const etaMs = total && bytesPerSecond > 0 ? Math.max(0, ((total - received) / bytesPerSecond) * 1000) : undefined;
-	options.onProgress?.({ artifact: options.artifact, receivedBytes: received, ...(total !== undefined ? { totalBytes: total } : {}), bytesPerSecond, ...(percent !== undefined ? { percent } : {}), ...(etaMs !== undefined ? { etaMs } : {}), resumed });
+	options.onProgress?.({
+		artifact: options.artifact,
+		receivedBytes: received,
+		...(total !== undefined ? { totalBytes: total } : {}),
+		bytesPerSecond,
+		...(percent !== undefined ? { percent } : {}),
+		...(etaMs !== undefined ? { etaMs } : {}),
+		resumed,
+	});
 }
 
 async function downloadToFile(url: string, target: string, options: DownloadOptions): Promise<void> {
@@ -156,7 +170,7 @@ async function downloadToFile(url: string, target: string, options: DownloadOpti
 	const headers: Record<string, string> = { accept: "*/*", "accept-encoding": "identity", ...options.headers };
 	const resumed = received > 0;
 	if (resumed) {
-		headers["range"] = `bytes=${received}-`;
+		headers.range = `bytes=${received}-`;
 		const validator = state?.etag ?? state?.lastModified;
 		if (validator) headers["if-range"] = validator;
 	}
@@ -188,7 +202,11 @@ async function downloadToFile(url: string, target: string, options: DownloadOpti
 	const nextState: DownloadState = {
 		url,
 		...(response.headers.get("etag") ? { etag: response.headers.get("etag") as string } : state?.etag ? { etag: state.etag } : {}),
-		...(response.headers.get("last-modified") ? { lastModified: response.headers.get("last-modified") as string } : state?.lastModified ? { lastModified: state.lastModified } : {}),
+		...(response.headers.get("last-modified")
+			? { lastModified: response.headers.get("last-modified") as string }
+			: state?.lastModified
+				? { lastModified: state.lastModified }
+				: {}),
 	};
 	await writeFile(stateFile, `${JSON.stringify(nextState, null, 2)}\n`);
 	await ensureDir(target.substring(0, Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\"))));
@@ -383,13 +401,7 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 	const pdfPath = join(destDir, `${meta.id}.pdf`);
 	const pdfUrl = meta.pdfUrl;
 	const pdfReusable = parts.includes("pdf")
-		? await matchesManifestArtifact(
-				pdfPath,
-				previousManifest?.urls?.pdf,
-				pdfUrl,
-				previousManifest?.sha256?.pdf,
-				options.force ?? false,
-			)
+		? await matchesManifestArtifact(pdfPath, previousManifest?.urls?.pdf, pdfUrl, previousManifest?.sha256?.pdf, options.force ?? false)
 		: false;
 	const pdfDownloadTask =
 		parts.includes("pdf") && !pdfReusable && (options.downloadConcurrency ?? 2) > 1
@@ -402,7 +414,6 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 					}
 				})()
 			: undefined;
-
 
 	const archive = join(destDir, `${meta.id}-src.tar.gz`);
 	const archiveUrl = sourceUrl(meta, version);
@@ -418,22 +429,22 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 	const sourceDownloadTask =
 		parts.includes("source") && !sourceReusable && (options.downloadConcurrency ?? 2) > 1
 			? (async (): Promise<Error | undefined> => {
-				await Promise.resolve();
-				try {
-					await downloadToFile(archiveUrl, archive, { ...downloadOptions, artifact: "source" });
-					return undefined;
-				} catch (firstError) {
-					const fallbackUrl = alternateSourceUrl(meta, version);
-					if (fallbackUrl === archiveUrl) return firstError instanceof Error ? firstError : new Error(String(firstError));
-					warnings.push({ rule: "pull", level: "info", message: `source endpoint failed; retrying via ${fallbackUrl}` });
+					await Promise.resolve();
 					try {
-						await downloadToFile(fallbackUrl, archive, { ...downloadOptions, artifact: "source" });
+						await downloadToFile(archiveUrl, archive, { ...downloadOptions, artifact: "source" });
 						return undefined;
-					} catch (fallbackError) {
-						return fallbackError instanceof Error ? fallbackError : new Error(String(fallbackError));
+					} catch (firstError) {
+						const fallbackUrl = alternateSourceUrl(meta, version);
+						if (fallbackUrl === archiveUrl) return firstError instanceof Error ? firstError : new Error(String(firstError));
+						warnings.push({ rule: "pull", level: "info", message: `source endpoint failed; retrying via ${fallbackUrl}` });
+						try {
+							await downloadToFile(fallbackUrl, archive, { ...downloadOptions, artifact: "source" });
+							return undefined;
+						} catch (fallbackError) {
+							return fallbackError instanceof Error ? fallbackError : new Error(String(fallbackError));
+						}
 					}
-				}
-			})()
+				})()
 			: undefined;
 
 	if (parts.includes("pdf")) {

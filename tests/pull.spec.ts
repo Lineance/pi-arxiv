@@ -140,7 +140,8 @@ describe("resume downloads", () => {
 		let calls = 0;
 		const fetchImpl: typeof fetch = async () => {
 			calls++;
-			if (calls === 1) return new Response(new Uint8Array(Buffer.from("wrong")), { status: 206, headers: { "content-range": "bytes=0-4/5" } });
+			if (calls === 1)
+				return new Response(new Uint8Array(Buffer.from("wrong")), { status: 206, headers: { "content-range": "bytes=0-4/5" } });
 			return new Response(new Uint8Array(complete), { status: 200 });
 		};
 
@@ -264,7 +265,9 @@ describe("failure handling", () => {
 			return new Response(new Uint8Array(PDF_BYTES), { status: 200 });
 		};
 
-		await expect(pull(META, { destDir: dir, signal: controller.signal, fetchImpl, downloadConcurrency: 1 })).rejects.toMatchObject({ name: "AbortError" });
+		await expect(pull(META, { destDir: dir, signal: controller.signal, fetchImpl, downloadConcurrency: 1 })).rejects.toMatchObject({
+			name: "AbortError",
+		});
 		expect(existsSync(join(dir, "9999.99999.pdf"))).toBe(true);
 		expect(existsSync(join(dir, "abs.md"))).toBe(false);
 		expect(existsSync(join(dir, "manifest.json"))).toBe(false);
