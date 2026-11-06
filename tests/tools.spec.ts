@@ -144,6 +144,12 @@ describe("configuration precedence", () => {
 		expect(resolveConfig(pi({ arxiv: { tableMode: "nonsense" } }), "/work").tableMode).toBe("gfm");
 	});
 
+	it("resolves download concurrency settings", () => {
+		expect(resolveConfig(pi({}), "/work").downloadConcurrency).toBe(2);
+		expect(resolveConfig(pi({ arxiv: { downloadConcurrency: 1 } }), "/work").downloadConcurrency).toBe(1);
+		expect(resolveConfig(pi({ arxiv: { downloadConcurrency: 9 } }), "/work").downloadConcurrency).toBe(2);
+	});
+
 	it("survives settings that are absent or malformed", () => {
 		expect(resolveConfig(pi(undefined), "/work").figureDpi).toBe(150);
 		expect(resolveConfig(pi({ arxiv: "not an object" }), "/work").figureDpi).toBe(150);
@@ -196,7 +202,7 @@ describe("flag registration", () => {
 	it("registers the three CLI flags", () => {
 		const harness = fakePi();
 		registerFlags(harness.pi as unknown as ExtensionAPI);
-		expect(harness.flags.sort()).toEqual(["arxiv-dir", "arxiv-no-figures", "arxiv-table-mode"]);
+		expect(harness.flags.sort()).toEqual(["arxiv-dir", "arxiv-download-concurrency", "arxiv-no-figures", "arxiv-table-mode"]);
 	});
 });
 

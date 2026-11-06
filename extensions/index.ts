@@ -124,6 +124,7 @@ async function handlePull({ command, config, ctx }: CommandServices): Promise<vo
 		...(flagEnabled(command.flags, "force") ? { force: true } : {}),
 		...(ctx.signal ? { signal: ctx.signal } : {}),
 		timeoutMs: config.timeoutMs,
+		downloadConcurrency: config.downloadConcurrency,
 		libVersion: LIB_VERSION,
 	});
 	ctx.ui.notify(

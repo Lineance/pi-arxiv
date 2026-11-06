@@ -113,12 +113,13 @@ Settings (in `settings.json`, project or personal):
     "figures": true,
     "figureDpi": 150,
     "tableMode": "gfm",
-    "timeoutMs": 120000
+    "timeoutMs": 120000,
+    "downloadConcurrency": 2
   }
 }
 ```
 
-CLI flags for one invocation: `--arxiv-dir=<path>`, `--arxiv-no-figures`, `--arxiv-table-mode=html`.
+CLI flags for one invocation: `--arxiv-dir=<path>`, `--arxiv-no-figures`, `--arxiv-table-mode=html`, and `--arxiv-download-concurrency=1|2`. The default concurrency is 2 for the PDF and source archive; set it to 1 for strictly sequential downloads.
 
 ## Behaviour and guarantees
 

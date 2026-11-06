@@ -180,6 +180,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 					version: params.version,
 					force: params.force,
 					timeoutMs: config.timeoutMs,
+					downloadConcurrency: config.downloadConcurrency,
 					signal,
 					libVersion: LIB_VERSION,
 					onRetry: (attempt, error) =>

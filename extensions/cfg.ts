@@ -15,6 +15,7 @@ export interface ArxivConfig {
 	figureDpi: number;
 	tableMode: TableMode;
 	timeoutMs: number;
+	downloadConcurrency: number;
 }
 
 export interface ArxivConfigOverrides {
@@ -22,6 +23,7 @@ export interface ArxivConfigOverrides {
 	figures?: boolean | undefined;
 	figureDpi?: number | undefined;
 	tableMode?: TableMode | undefined;
+	downloadConcurrency?: number | undefined;
 }
 
 interface ArxivSettings {
@@ -30,6 +32,7 @@ interface ArxivSettings {
 	figureDpi?: number | undefined;
 	tableMode?: TableMode | undefined;
 	timeoutMs?: number | undefined;
+	downloadConcurrency?: number | undefined;
 }
 
 /** The slice of pi settings this package owns (`settings.json` → `"arxiv"`). */
@@ -51,6 +54,7 @@ export function resolveConfig(pi: ExtensionAPI, cwd: string, overrides: ArxivCon
 	const flagDir = pi.getFlag("arxiv-dir");
 	const flagNoFigures = pi.getFlag("arxiv-no-figures");
 	const flagTableMode = pi.getFlag("arxiv-table-mode");
+	const flagDownloadConcurrency = pi.getFlag("arxiv-download-concurrency");
 
 	const papersDir = overrides.papersDir ?? (typeof flagDir === "string" ? flagDir : undefined) ?? settings.papersDir ?? join(cwd, "papers");
 	const figures = overrides.figures ?? (flagNoFigures === true ? false : (settings.figures ?? true));
@@ -58,6 +62,12 @@ export function resolveConfig(pi: ExtensionAPI, cwd: string, overrides: ArxivCon
 	const rawTableMode =
 		overrides.tableMode ?? (typeof flagTableMode === "string" ? flagTableMode : undefined) ?? settings.tableMode ?? "gfm";
 	const tableMode: TableMode = rawTableMode === "html" ? "html" : "gfm";
+	const rawConcurrency =
+		overrides.downloadConcurrency ??
+		(typeof flagDownloadConcurrency === "string" ? Number(flagDownloadConcurrency) : undefined) ??
+		settings.downloadConcurrency ??
+		2;
+	const downloadConcurrency = Number.isFinite(rawConcurrency) ? Math.max(1, Math.min(2, Math.trunc(rawConcurrency))) : 2;
 
 	return {
 		papersDir,
@@ -65,6 +75,7 @@ export function resolveConfig(pi: ExtensionAPI, cwd: string, overrides: ArxivCon
 		figureDpi,
 		tableMode,
 		timeoutMs: settings.timeoutMs ?? 120_000,
+		downloadConcurrency,
 	};
 }
 
@@ -72,4 +83,5 @@ export function registerFlags(pi: ExtensionAPI): void {
 	pi.registerFlag("arxiv-dir", { description: "Directory for downloaded papers (default: <cwd>/papers)", type: "string" });
 	pi.registerFlag("arxiv-no-figures", { description: "Do not rasterize figure PDFs to PNG", type: "boolean" });
 	pi.registerFlag("arxiv-table-mode", { description: "Table output: gfm (default) or html", type: "string" });
+	pi.registerFlag("arxiv-download-concurrency", { description: "Concurrent PDF/source downloads (1 or 2, default 2)", type: "string" });
 }

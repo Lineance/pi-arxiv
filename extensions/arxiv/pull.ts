@@ -36,6 +36,7 @@ export interface PullOptions {
 	fetchImpl?: typeof fetch | undefined;
 	onRetry?: HttpOptions["onRetry"];
 	onProgress?: ((progress: DownloadProgress) => void) | undefined;
+	downloadConcurrency?: number | undefined;
 }
 
 /**
@@ -336,7 +337,6 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 
 	await ensureDir(destDir);
 	options.signal?.throwIfAborted();
-
 	const previousManifest = await readPaperManifest(manifestPath);
 	options.signal?.throwIfAborted();
 	const manifest: Manifest = previousManifest ?? {
@@ -380,19 +380,70 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 		reused,
 	};
 
+	const pdfPath = join(destDir, `${meta.id}.pdf`);
+	const pdfUrl = meta.pdfUrl;
+	const pdfReusable = parts.includes("pdf")
+		? await matchesManifestArtifact(
+				pdfPath,
+				previousManifest?.urls?.pdf,
+				pdfUrl,
+				previousManifest?.sha256?.pdf,
+				options.force ?? false,
+			)
+		: false;
+	const pdfDownloadTask =
+		parts.includes("pdf") && !pdfReusable && (options.downloadConcurrency ?? 2) > 1
+			? (async (): Promise<Error | undefined> => {
+					try {
+						await downloadToFile(pdfUrl, pdfPath, { ...downloadOptions, artifact: "pdf" });
+						return undefined;
+					} catch (error) {
+						return error instanceof Error ? error : new Error(String(error));
+					}
+				})()
+			: undefined;
+
+
+	const archive = join(destDir, `${meta.id}-src.tar.gz`);
+	const archiveUrl = sourceUrl(meta, version);
+	const sourceReusable = parts.includes("source")
+		? await matchesManifestArtifact(
+				archive,
+				previousManifest?.urls?.source,
+				archiveUrl,
+				previousManifest?.sha256?.source,
+				options.force ?? false,
+			)
+		: false;
+	const sourceDownloadTask =
+		parts.includes("source") && !sourceReusable && (options.downloadConcurrency ?? 2) > 1
+			? (async (): Promise<Error | undefined> => {
+				await Promise.resolve();
+				try {
+					await downloadToFile(archiveUrl, archive, { ...downloadOptions, artifact: "source" });
+					return undefined;
+				} catch (firstError) {
+					const fallbackUrl = alternateSourceUrl(meta, version);
+					if (fallbackUrl === archiveUrl) return firstError instanceof Error ? firstError : new Error(String(firstError));
+					warnings.push({ rule: "pull", level: "info", message: `source endpoint failed; retrying via ${fallbackUrl}` });
+					try {
+						await downloadToFile(fallbackUrl, archive, { ...downloadOptions, artifact: "source" });
+						return undefined;
+					} catch (fallbackError) {
+						return fallbackError instanceof Error ? fallbackError : new Error(String(fallbackError));
+					}
+				}
+			})()
+			: undefined;
+
 	if (parts.includes("pdf")) {
 		options.signal?.throwIfAborted();
-		const pdfPath = join(destDir, `${meta.id}.pdf`);
-		const pdfUrl = meta.pdfUrl;
-		const reusable = await matchesManifestArtifact(
-			pdfPath,
-			previousManifest?.urls?.pdf,
-			pdfUrl,
-			previousManifest?.sha256?.pdf,
-			options.force ?? false,
-		);
+		const reusable = pdfReusable;
 		if (reusable) {
 			reused.push(pdfPath);
+		} else if (pdfDownloadTask) {
+			const pdfError = await pdfDownloadTask;
+			if (pdfError) throw pdfError;
 		} else {
 			await downloadToFile(pdfUrl, pdfPath, { ...downloadOptions, artifact: "pdf" });
 		}
@@ -405,29 +456,19 @@ export async function pull(meta: ArxivMeta, options: PullOptions): Promise<PullR
 	}
 
 	if (parts.includes("source")) {
-		const archive = join(destDir, `${meta.id}-src.tar.gz`);
-		const archiveUrl = sourceUrl(meta, version);
 		try {
-			const reusable = await matchesManifestArtifact(
-				archive,
-				previousManifest?.urls?.source,
-				archiveUrl,
-				previousManifest?.sha256?.source,
-				options.force ?? false,
-			);
-			if (reusable) {
+			if (sourceReusable) {
 				reused.push(archive);
+			} else if (sourceDownloadTask) {
+				const sourceError = await sourceDownloadTask;
+				if (sourceError) throw sourceError;
 			} else {
 				try {
 					await downloadToFile(archiveUrl, archive, { ...downloadOptions, artifact: "source" });
 				} catch (firstError) {
 					const fallbackUrl = alternateSourceUrl(meta, version);
 					if (fallbackUrl === archiveUrl) throw firstError;
-					warnings.push({
-						rule: "pull",
-						level: "info",
-						message: `source endpoint failed; retrying via ${fallbackUrl}`,
-					});
+					warnings.push({ rule: "pull", level: "info", message: `source endpoint failed; retrying via ${fallbackUrl}` });
 					await downloadToFile(fallbackUrl, archive, { ...downloadOptions, artifact: "source" });
 				}
 			}

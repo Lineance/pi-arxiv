@@ -31,7 +31,7 @@ const EXPECTED_TOOLS = [
 	"paper_toolchain",
 	"papers_index",
 ];
-const EXPECTED_FLAGS = ["arxiv-dir", "arxiv-no-figures", "arxiv-table-mode"];
+const EXPECTED_FLAGS = ["arxiv-dir", "arxiv-download-concurrency", "arxiv-no-figures", "arxiv-table-mode"];
 
 let isolatedAgentDir: string;
 let loaded: Awaited<ReturnType<typeof discoverAndLoadExtensions>>;

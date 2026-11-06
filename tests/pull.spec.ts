@@ -225,6 +225,22 @@ describe("repeat pull", () => {
 });
 
 describe("part selection", () => {
+	it("downloads PDF and source concurrently when enabled", async () => {
+		let active = 0;
+		let maximum = 0;
+		const fetchImpl: typeof fetch = async (input) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+			active++;
+			maximum = Math.max(maximum, active);
+			await new Promise((resolve) => setTimeout(resolve, 25));
+			active--;
+			return new Response(new Uint8Array(url.includes("/pdf/") ? PDF_BYTES : SOURCE_ARCHIVE), { status: 200 });
+		};
+
+		await pull(META, { destDir: dir, fetchImpl, downloadConcurrency: 2 });
+		expect(maximum).toBe(2);
+	});
+
 	it("fetches only what was asked for", async () => {
 		const stub = stubFetch({ "/pdf/": PDF_BYTES, "/e-print/": SOURCE_ARCHIVE });
 
@@ -248,7 +264,7 @@ describe("failure handling", () => {
 			return new Response(new Uint8Array(PDF_BYTES), { status: 200 });
 		};
 
-		await expect(pull(META, { destDir: dir, signal: controller.signal, fetchImpl })).rejects.toMatchObject({ name: "AbortError" });
+		await expect(pull(META, { destDir: dir, signal: controller.signal, fetchImpl, downloadConcurrency: 1 })).rejects.toMatchObject({ name: "AbortError" });
 		expect(existsSync(join(dir, "9999.99999.pdf"))).toBe(true);
 		expect(existsSync(join(dir, "abs.md"))).toBe(false);
 		expect(existsSync(join(dir, "manifest.json"))).toBe(false);
