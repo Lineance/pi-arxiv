@@ -142,8 +142,8 @@ npm run lint:fix        # format and apply safe fixes
 
 `dev:link` links pi's host-provided packages into `node_modules` rather than
 depending on them: a committed copy risks duplicate module instances inside pi.
-`hooks:install` wires the pre-commit (verify) and commit-msg (Conventional
-Commits) hooks.
+`hooks:install` wires the commit-msg (Conventional
+Commits) hook.
 
 ## Release
 
@@ -214,7 +214,7 @@ tests/
 └── helpers/fixtures.ts      # tar and fetch builders
 ```
 
-Gated on every commit by `.githooks/pre-commit`, and in CI by
+Gated in CI by
 `.github/workflows/ci.yml` (node 22 and 24, Linux plus one Windows job).
 
 Adding a repair means adding one `Rule` with an `id` and a `description`; the
