@@ -88,8 +88,22 @@ function formatJob(job: MarkdownJob): string {
 }
 
 export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJobManager = createMarkdownJobManager()): void {
+	// Single registration choke point: strip `promptGuidelines` so tools stay
+	// self-describing without injecting per-tool rules into the system prompt.
+	// Sub-registrars get a proxy that keeps every other `pi` API (getFlag, exec, …)
+	// working inside their execute closures.
+	const registerToolSansGuidelines: ExtensionAPI["registerTool"] = (definition) => {
+		const { promptGuidelines: _stripped, ...rest } = definition as typeof definition & { promptGuidelines?: string[] };
+		return pi.registerTool(rest as Parameters<ExtensionAPI["registerTool"]>[0]);
+	};
+	const toolPi = new Proxy(pi, {
+		get(target, prop, receiver) {
+			if (prop === "registerTool") return registerToolSansGuidelines;
+			return Reflect.get(target, prop, receiver);
+		},
+	});
 	// ------------------------------------------------------------ arxiv_lookup
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "arxiv_lookup",
 			label: "arXiv lookup",
@@ -144,7 +158,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 	);
 
 	// ------------------------------------------------------------ arxiv_pull
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "arxiv_pull",
 			label: "arXiv download",
@@ -214,7 +228,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 	);
 
 	// ------------------------------------------------------------ arxiv_markdown
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "arxiv_markdown",
 			label: "Build paper Markdown",
@@ -263,7 +277,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 	);
 
 	// ------------------------------------------------------------ arxiv_status
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "arxiv_status",
 			label: "arXiv job status",
@@ -294,7 +308,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 		}),
 	);
 
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "paper_markdown_job",
 			label: "Queue LaTeX to Markdown",
@@ -338,9 +352,9 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 			},
 		}),
 	);
-	registerArxivReadTool(pi, exec);
+	registerArxivReadTool(toolPi, exec);
 
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "paper_markdown",
 			label: "LaTeX → Markdown",
@@ -411,7 +425,7 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 	);
 
 	// ------------------------------------------------------------ papers_index
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "papers_index",
 			label: "Paper corpus index",
@@ -479,19 +493,19 @@ export function registerTools(pi: ExtensionAPI, exec: ExecLike, jobs: MarkdownJo
 	);
 
 	// ------------------------------------------------------------ arxiv_diff
-	registerArxivDiffTool(pi);
+	registerArxivDiffTool(toolPi);
 
 	// ------------------------------------------------------------ paper_section
-	registerPaperSectionTool(pi, exec);
+	registerPaperSectionTool(toolPi, exec);
 
 	// ------------------------------------------------------------ paper_search
-	registerPaperSearchTool(pi);
+	registerPaperSearchTool(toolPi);
 
 	// ------------------------------------------------------------ paper_repair
-	registerPaperRepairTool(pi, exec);
+	registerPaperRepairTool(toolPi, exec);
 
 	// ------------------------------------------------------------ toolchain
-	pi.registerTool(
+	registerToolSansGuidelines(
 		defineTool({
 			name: "paper_toolchain",
 			label: "Paper toolchain check",

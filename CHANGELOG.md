@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- Stop registering per-tool `promptGuidelines`: tools remain self-describing, but no arXiv rules are injected into the system prompt.
+
 ## Unreleased
 
 ## 0.1.4
